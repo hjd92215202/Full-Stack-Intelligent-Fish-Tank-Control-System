@@ -1,0 +1,68 @@
+version: '3.8'
+
+services:
+  mqtt:
+    image: eclipse-mosquitto:latest
+    container_name: fishtank-mqtt
+    ports:
+      - "1883:1883"
+      - "9001:9001"
+    volumes:
+      - ./mosquitto.conf:/mosquitto/config/mosquitto.conf
+    networks:
+      - fishtank
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: fishtank-backend
+    ports:
+      - "3000:3000"
+    environment:
+      MQTT_HOST: mqtt
+      MQTT_PORT: 1883
+      API_TOKEN: secret123
+      RUST_LOG: info
+    depends_on:
+      - mqtt
+    networks:
+      - fishtank
+    restart: unless-stopped
+
+  tunnel-hub:
+    build:
+      context: ./tunnel
+      dockerfile: Dockerfile
+    container_name: fishtank-tunnel-hub
+    ports:
+      - "8000:8000"
+      - "8080:8080"
+      - "8081:8081"
+    command: tunnel hub --control-port 8000 --api-port 8080 --video-port 8081 --cert /certs/hub.crt --key /certs/hub.key
+    volumes:
+      - ./tunnel/certs:/certs:ro
+    environment:
+      RUST_LOG: info
+    networks:
+      - fishtank
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: fishtank-frontend
+    ports:
+      - "5173:5173"
+    environment:
+      VITE_API_URL: http://localhost:3000
+    depends_on:
+      - backend
+    networks:
+      - fishtank
+    restart: unless-stopped
+
+networks:
+  fishtank:
+    driver: bridge
